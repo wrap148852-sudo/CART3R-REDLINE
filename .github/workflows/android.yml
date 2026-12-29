@@ -36,7 +36,6 @@ jobs:
           packages: platform-tools
 
       - name: Extract Android project
-        shell: bash
         run: |
           set -e
           mkdir -p source
@@ -44,7 +43,6 @@ jobs:
 
       - name: Find Android project
         id: project
-        shell: bash
         run: |
           set -e
           PROJECT_FILE=$(find source -type f \( \
@@ -53,17 +51,29 @@ jobs:
           \) | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Gradle project not found"
-            find source -maxdepth 5 -type f
+            echo "Gradle project not found"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Project directory: $PROJECT_DIR"
+          echo "dir=$(dirname "$PROJECT_FILE")" >> "$GITHUB_OUTPUT"
+
+      - name: Fix Java compatibility
+        run: |
+          set -e
+          APP_GRADLE=$(find source -type f -path "*/app/build.gradle.kts" | head -n 1)
+
+          if [ -z "$APP_GRADLE" ]; then
+            echo "app/build.gradle.kts not found"
+            exit 1
+          fi
+
+          sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' "$APP_GRADLE"
+          sed -i 's/JavaVersion.VERSION_11/JavaVersion.VERSION_17/g' "$APP_GRADLE"
+
+          echo "Java compatibility updated:"
+          grep -nE 'sourceCompatibility|targetCompatibility|jvmTarget' "$APP_GRADLE" || true
 
       - name: Build debug APK
-        shell: bash
         run: |
           set -e
           gradle --no-daemon \
@@ -71,18 +81,18 @@ jobs:
             assembleDebug
 
       - name: Find generated APK
-        shell: bash
         run: |
           set -e
           mkdir -p output
-          find source -type f -path "*/build/outputs/apk/debug/*.apk" \
-            -exec cp {} output/CART3R-REDLINE.apk \;
 
-          if [ ! -f output/CART3R-REDLINE.apk ]; then
-            echo "ERROR: APK was not generated"
+          APK=$(find source -type f -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "APK was not generated"
             exit 1
           fi
 
+          cp "$APK" output/CART3R-REDLINE.apk
           ls -lh output/CART3R-REDLINE.apk
 
       - name: Upload APK
