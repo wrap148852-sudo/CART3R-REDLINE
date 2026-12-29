@@ -36,6 +36,7 @@ jobs:
           packages: platform-tools
 
       - name: Extract Android project
+        shell: bash
         run: |
           set -e
           mkdir -p source
@@ -43,6 +44,7 @@ jobs:
 
       - name: Find Android project
         id: project
+        shell: bash
         run: |
           set -e
           PROJECT_FILE=$(find source -type f \( \
@@ -51,29 +53,41 @@ jobs:
           \) | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "Gradle project not found"
+            echo "ERROR: Gradle project not found"
+            find source -maxdepth 5 -type f
             exit 1
           fi
 
-          echo "dir=$(dirname "$PROJECT_FILE")" >> "$GITHUB_OUTPUT"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Project directory: $PROJECT_DIR"
 
-      - name: Fix Java compatibility
+      - name: Fix Java and Kotlin compatibility
+        shell: bash
         run: |
           set -e
+
           APP_GRADLE=$(find source -type f -path "*/app/build.gradle.kts" | head -n 1)
 
           if [ -z "$APP_GRADLE" ]; then
-            echo "app/build.gradle.kts not found"
+            echo "ERROR: app/build.gradle.kts not found"
             exit 1
           fi
 
-          sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' "$APP_GRADLE"
-          sed -i 's/JavaVersion.VERSION_11/JavaVersion.VERSION_17/g' "$APP_GRADLE"
+          cat >> "$APP_GRADLE" <<'GRADLE'
 
-          echo "Java compatibility updated:"
-          grep -nE 'sourceCompatibility|targetCompatibility|jvmTarget' "$APP_GRADLE" || true
+          tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+              kotlinOptions {
+                  jvmTarget = "1.8"
+              }
+          }
+          GRADLE
+
+          echo "Kotlin JVM target set to 1.8"
+          cat "$APP_GRADLE"
 
       - name: Build debug APK
+        shell: bash
         run: |
           set -e
           gradle --no-daemon \
@@ -81,14 +95,17 @@ jobs:
             assembleDebug
 
       - name: Find generated APK
+        shell: bash
         run: |
           set -e
           mkdir -p output
 
-          APK=$(find source -type f -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+          APK=$(find source -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
+            | head -n 1)
 
           if [ -z "$APK" ]; then
-            echo "APK was not generated"
+            echo "ERROR: APK was not generated"
             exit 1
           fi
 
