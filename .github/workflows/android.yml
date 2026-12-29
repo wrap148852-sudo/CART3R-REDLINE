@@ -1,4 +1,3 @@
-
 name: CART3R REDLINE APK Builder
 
 on:
@@ -26,7 +25,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-packages: platform-tools
+        with:
+          packages: platform-tools
+
       - name: Extract ZIP
         run: |
           mkdir source
@@ -35,6 +36,7 @@ packages: platform-tools
       - name: Build APK
         run: |
           FILE=$(find source -name gradlew -type f | head -1)
+
           if [ -n "$FILE" ]; then
             DIR=$(dirname "$FILE")
             cd "$DIR"
@@ -51,4 +53,3 @@ packages: platform-tools
           name: CART3R-REDLINE-APK
           path: source/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          
