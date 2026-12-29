@@ -1,3 +1,4 @@
+
 name: CART3R REDLINE APK Builder
 
 on:
@@ -11,10 +12,11 @@ permissions:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download source
+      - name: Checkout repository
         uses: actions/checkout@v5
 
       - name: Set up Java 17
@@ -23,33 +25,70 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
-      - name: Extract ZIP
+      - name: Extract Android project
+        shell: bash
         run: |
-          mkdir source
+          set -e
+          mkdir -p source
           unzip -q CART3R-REDLINE-3.7-Android-Source-2.zip -d source
 
-      - name: Build APK
+      - name: Find Android project
+        id: project
+        shell: bash
         run: |
-          FILE=$(find source -name gradlew -type f | head -1)
+          set -e
+          PROJECT_FILE=$(find source -type f \( \
+            -name settings.gradle.kts -o \
+            -name settings.gradle \
+          \) | head -n 1)
 
-          if [ -n "$FILE" ]; then
-            DIR=$(dirname "$FILE")
-            cd "$DIR"
-            chmod +x gradlew
-            ./gradlew --no-daemon assembleDebug
-          else
-            echo "В ZIP не найден Gradle Wrapper"
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: Gradle project not found"
+            find source -maxdepth 5 -type f
             exit 1
           fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Project directory: $PROJECT_DIR"
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -e
+          gradle --no-daemon \
+            -p "${{ steps.project.outputs.dir }}" \
+            assembleDebug
+
+      - name: Find generated APK
+        shell: bash
+        run: |
+          set -e
+          mkdir -p output
+          find source -type f -path "*/build/outputs/apk/debug/*.apk" \
+            -exec cp {} output/CART3R-REDLINE.apk \;
+
+          if [ ! -f output/CART3R-REDLINE.apk ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+
+          ls -lh output/CART3R-REDLINE.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: CART3R-REDLINE-APK
-          path: source/**/build/outputs/apk/debug/*.apk
+          path: output/CART3R-REDLINE.apk
           if-no-files-found: error
+          retention-days: 7
